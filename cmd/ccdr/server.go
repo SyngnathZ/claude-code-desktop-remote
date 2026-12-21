@@ -25,6 +25,7 @@ import (
 	"ccdr/internal/desktop"
 	"ccdr/internal/httpapi"
 	"ccdr/internal/logbuf"
+	"ccdr/internal/logfile"
 	"ccdr/internal/platform"
 	"ccdr/internal/sessions"
 	"ccdr/internal/webui"
@@ -37,9 +38,19 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 	defer stop()
 	started := time.Now()
 	logs := logbuf.New(500)
-	logOut := io.MultiWriter(os.Stderr, logs)
+	// Off unless the admin page turned it on; a file that cannot be opened leaves the log in memory only.
+	logFile := logfile.New(filepath.Join(cfg.Home, "logs"))
+	defer logFile.Close()
+	var logFileErr error
+	if cfg.LogFile {
+		logFileErr = logFile.SetEnabled(true)
+	}
+	logOut := io.MultiWriter(os.Stderr, logs, logFile)
 	log.SetOutput(logOut)
 	logger := log.New(logOut, "ccdr: ", log.LstdFlags)
+	if logFileErr != nil {
+		logger.Printf("warning: log file unavailable, keeping the log in memory only: %v", logFileErr)
+	}
 
 	if err := applyPorts(cfg, clientPort, adminPort); err != nil {
 		return err
@@ -256,7 +267,7 @@ func run(cfg *config.Config, clientPort, adminPort int, restart func() error) er
 					links.SetPublic(publicURL)
 					push.SetSubject(config.PushSubjectFor(cfg.ExplicitPushSubject, publicURL))
 					logger.Printf("public URL set to %q", publicURL)
-				}, clihost.ProbeVersion, cliResumeOffReason),
+				}, clihost.ProbeVersion, cliResumeOffReason, logFile),
 			Logs: logs.Lines,
 		})},
 	}

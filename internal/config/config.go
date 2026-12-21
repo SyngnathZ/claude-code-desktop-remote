@@ -75,6 +75,8 @@ type Config struct {
 	// WidgetScriptSources limits which https hosts a Claude widget may load scripts, styles and fonts from.
 	// Absent: the upstream defaults (httpapi.DefaultWidgetScriptSources); [] allows none.
 	WidgetScriptSources []string `json:"widgetScriptSources"`
+	// LogFile keeps the log in <Home>/logs as well as in memory; the admin page switches it.
+	LogFile bool `json:"logFile"`
 }
 
 // Load reads settings.json and applies environment overrides to the result.

@@ -13,7 +13,7 @@ const efforts = [
   ['high', 'effort.high'], ['xhigh', 'effort.extra'], ['max', 'effort.max'],
 ] as const;
 
-function useSettingsWriter() {
+export function useSettingsWriter() {
   const cache = useQueryClient();
   const { mutateAsync } = useMutation({ scope: { id: 'admin-settings' }, mutationFn: async (patch: SettingsPatch) => {
     const next = await write<Settings>('/settings', patch);
@@ -163,7 +163,7 @@ function IdleGate({ value }: { value: number }) {
   </Row>;
 }
 
-function SettingSwitch({ value, save, label, desc, disabled }: {
+export function SettingSwitch({ value, save, label, desc, disabled }: {
   value: boolean; save: (on: boolean) => Promise<void>; label: string; desc?: string; disabled?: boolean;
 }) {
   const t = useT();

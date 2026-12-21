@@ -47,10 +47,11 @@ export type Settings = {
   settingsPath: string;
   publicUrl: string; idleGateSeconds: number; notifications: Notifications; newSession: NewSession; models: string[];
   cli: CLISettings; cliCommandLocked: boolean; cliResumeOffReason?: 'off_by_org' | 'off_by_own_settings';
+  logFile: boolean; logPath?: string;
 };
 export type SettingsPatch = {
   publicUrl?: string; idleGateSeconds?: number; notifications?: Partial<Notifications>; newSession?: NewSession;
-  cli?: Partial<CLISettings>;
+  cli?: Partial<CLISettings>; logFile?: boolean;
 };
 
 export type CDPStatus = { port: number; connected: boolean; version?: string; error?: string };

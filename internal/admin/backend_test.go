@@ -222,7 +222,7 @@ func TestSaveCLISettings(t *testing.T) {
 				return "2.1.0", nil
 			}
 			return "", errors.New("no executable")
-		}, nil)
+		}, nil, nil)
 	ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
 	for _, test := range []struct {
 		body string
@@ -291,7 +291,7 @@ func TestAdminSettingsPathUsesCCDRHome(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		settings := NewSettingsStore(cfg, config.NewRuntime(cfg), &fakeNotifications{}, nil, func() []string { return nil }, nil, nil, nil)
+		settings := NewSettingsStore(cfg, config.NewRuntime(cfg), &fakeNotifications{}, nil, func() []string { return nil }, nil, nil, nil, nil)
 		ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
 		var got Settings
 		ta.get(t, "/api/admin/settings", &got)
@@ -304,7 +304,7 @@ func TestAdminSettingsPathUsesCCDRHome(t *testing.T) {
 func TestSaveCLICommandLocked(t *testing.T) {
 	cfg := &config.Config{Home: t.TempDir(), CLICommandLocked: true, CLI: config.CLISettings{Command: "environment-claude", IdleMinutes: 30}}
 	rt := config.NewRuntime(cfg)
-	settings := NewSettingsStore(cfg, rt, &fakeNotifications{}, nil, func() []string { return nil }, nil, nil, nil)
+	settings := NewSettingsStore(cfg, rt, &fakeNotifications{}, nil, func() []string { return nil }, nil, nil, nil, nil)
 	ta := testAdmin{h: New(testAdminAddr, nil, nil, nil, nil, Deps{Settings: settings})}
 	var before Settings
 	ta.get(t, "/api/admin/settings", &before)

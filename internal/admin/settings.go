@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -39,6 +40,8 @@ type Settings struct {
 	CLI                config.CLISettings           `json:"cli"`
 	CLICommandLocked   bool                         `json:"cliCommandLocked"`
 	CLIResumeOffReason string                       `json:"cliResumeOffReason,omitempty"`
+	LogFile            bool                         `json:"logFile"`
+	LogPath            string                       `json:"logPath,omitempty"`
 }
 
 // NotificationPatch changes only the switches that are present.
@@ -55,11 +58,19 @@ type SettingsPatch struct {
 	Notifications   *NotificationPatch         `json:"notifications"`
 	NewSession      *config.NewSessionDefaults `json:"newSession"`
 	CLI             *config.CLIPatch           `json:"cli"`
+	LogFile         *bool                      `json:"logFile"`
 }
 
 type SettingsStore interface {
 	Get() Settings
 	Save(context.Context, SettingsPatch) (Settings, error)
+}
+
+// LogFile is the switch that keeps ccdr's log on disk.
+type LogFile interface {
+	Enabled() bool
+	SetEnabled(on bool) error
+	Path() string
 }
 
 // NotificationStore is the push service's global switches.
@@ -78,12 +89,13 @@ type settingsStore struct {
 	cliCommandLocked   bool
 	probeCLI           func(context.Context, string) (string, error)
 	cliResumeOffReason func() string
+	logFile            LogFile
 }
 
 // NewSettingsStore writes settings.json first and changes the live value only after the file is saved.
-func NewSettingsStore(cfg *config.Config, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string), probeCLI func(context.Context, string) (string, error), cliResumeOffReason func() string) SettingsStore {
+func NewSettingsStore(cfg *config.Config, runtime *config.Runtime, push NotificationStore, resolves func(string) bool, models func() []string, applyPublic func(string), probeCLI func(context.Context, string) (string, error), cliResumeOffReason func() string, logFile LogFile) SettingsStore {
 	return &settingsStore{home: cfg.Home, runtime: runtime, push: push, resolves: resolves, models: models, applyPublic: applyPublic,
-		cliCommandLocked: cfg.CLICommandLocked, probeCLI: probeCLI, cliResumeOffReason: cliResumeOffReason}
+		cliCommandLocked: cfg.CLICommandLocked, probeCLI: probeCLI, cliResumeOffReason: cliResumeOffReason, logFile: logFile}
 }
 
 func (s *settingsStore) Get() Settings {
@@ -95,7 +107,13 @@ func (s *settingsStore) Get() Settings {
 	if s.cliResumeOffReason != nil {
 		offReason = s.cliResumeOffReason()
 	}
+	logOn, logPath := false, ""
+	if s.logFile != nil {
+		logOn, logPath = s.logFile.Enabled(), displayPath(s.logFile.Path())
+	}
 	return Settings{
+		LogFile:            logOn,
+		LogPath:            logPath,
 		CLIResumeOffReason: offReason,
 		SettingsPath:       displaySettingsPath(s.home),
 		PublicURL:          s.runtime.PublicURL(),
@@ -108,8 +126,10 @@ func (s *settingsStore) Get() Settings {
 	}
 }
 
-func displaySettingsPath(dataDir string) string {
-	path := config.SettingsPath(dataDir)
+func displaySettingsPath(dataDir string) string { return displayPath(config.SettingsPath(dataDir)) }
+
+// displayPath writes a path under the home folder from ~.
+func displayPath(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
@@ -172,11 +192,30 @@ func (s *settingsStore) Save(ctx context.Context, p SettingsPatch) (Settings, er
 	if p.NewSession != nil {
 		file["newSession"] = *p.NewSession
 	}
+	if p.LogFile != nil {
+		if s.logFile == nil {
+			return Settings{}, ErrInvalidSettings
+		}
+		file["logFile"] = *p.LogFile
+	}
 	if err := ctx.Err(); err != nil {
 		return Settings{}, err
 	}
+	// The file opens before the setting is saved, so a folder that cannot be written is never saved as on.
+	logWasOn := s.logFile != nil && s.logFile.Enabled()
+	if p.LogFile != nil && *p.LogFile {
+		if err := s.logFile.SetEnabled(true); err != nil {
+			return Settings{}, fmt.Errorf("open log file: %w", err)
+		}
+	}
 	if err := s.runtime.SaveAdminSettings(s.home, file, publicURL, p.CLI); err != nil {
+		if p.LogFile != nil {
+			_ = s.logFile.SetEnabled(logWasOn)
+		}
 		return Settings{}, err
+	}
+	if p.LogFile != nil && !*p.LogFile {
+		_ = s.logFile.SetEnabled(false)
 	}
 	if p.IdleGateSeconds != nil {
 		s.runtime.SetIdleGateSeconds(*p.IdleGateSeconds)

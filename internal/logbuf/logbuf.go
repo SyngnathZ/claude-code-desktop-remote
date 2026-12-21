@@ -46,7 +46,7 @@ func (b *Buffer) Write(p []byte) (int, error) {
 }
 
 func (b *Buffer) add(text string) {
-	text = redact(prefix.ReplaceAllString(strings.TrimRight(text, "\r"), ""))
+	text = Redact(prefix.ReplaceAllString(strings.TrimRight(text, "\r"), ""))
 	b.lines[b.next] = Line{At: time.Now(), Level: level(text), Text: text}
 	b.next = (b.next + 1) % len(b.lines)
 	if b.next == 0 {
@@ -90,8 +90,8 @@ var (
 	query    = regexp.MustCompile(`(/[^\s"'?]*)\?[^\s"']*`)
 )
 
-// redact drops what a request path may carry from outside: pairing paths and query strings.
-func redact(text string) string {
+// Redact drops what a request path may carry from outside: pairing paths and query strings.
+func Redact(text string) string {
 	text = pairPath.ReplaceAllString(text, "/p/…")
 	return query.ReplaceAllString(text, "$1")
 }

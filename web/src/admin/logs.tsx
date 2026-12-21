@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useT } from '../i18n';
 import { copyText } from '../ui/copy';
 import { toast } from '../ui/toast';
-import { keys, read, type LogLine } from './api';
-import { Ic, PageHead, Problem } from './ui';
+import { keys, read, type LogLine, type Settings } from './api';
+import { SettingSwitch, useSettingsWriter } from './settings';
+import { Ic, PageHead, Problem, Skeleton } from './ui';
 
 const levels = [['', 'admin.logs.all'], ['warn', 'admin.logs.warn'], ['error', 'admin.logs.error']] as const;
 const clock = (at: string) => new Date(at).toLocaleTimeString(undefined, { hour12: false });
@@ -21,6 +22,9 @@ export function LogsPage() {
     refetchInterval: paused ? false : 2000, placeholderData: previous => previous,
   });
   const lines = logs.data?.lines ?? [];
+  const settings = useQuery({ queryKey: keys.settings, queryFn: read<Settings>('/settings') });
+  const save = useSettingsWriter();
+  const s = settings.data;
 
   useEffect(() => {
     if (!paused && box.current) box.current.scrollTop = box.current.scrollHeight;
@@ -28,6 +32,11 @@ export function LogsPage() {
 
   return <div className="col">
     <PageHead title={t('admin.nav.logs')} hint={t('admin.logs.hint')} />
+    {settings.isError && !s && <Problem text={t('admin.settings.failed')} retry={() => void settings.refetch()} />}
+    {s ? <div className="panel rows">
+      <SettingSwitch value={s.logFile} label={t('admin.logs.file')} desc={t('admin.logs.fileHint', { path: s.logPath ?? '~/.ccdr/logs/ccdr.log' })}
+        save={on => save({ logFile: on })} />
+    </div> : settings.isPending && <Skeleton rows={1} />}
     {logs.isError && !logs.data && <Problem text={t('admin.logs.failed')} retry={() => void logs.refetch()} />}
     <div className="panel logs">
       <div className="toolbar">

@@ -6,11 +6,13 @@ import { local } from '../../domain/local';
 import { panel } from '../../domain/panel';
 import { cellKey, cells } from '../../domain/split';
 import { isSplit, split } from '../../domain/split-store';
+import { ignored } from '../../domain/ignored';
 import { stars } from '../../domain/stars';
 import { useT } from '../../i18n';
 import { Button, IconButton } from '../../ui/button';
 import { forward, rise } from '../../ui/go';
 import { Icon } from '../../ui/icon';
+import { toast } from '../../ui/toast';
 import { shortcut } from '../../ui/shortcut';
 import { Menu, MenuLine } from '../../ui/menu';
 import { useWide } from '../../ui/wide';
@@ -63,7 +65,7 @@ function SessionGroup({ name, rows, collapsed, onToggle, showingResults, limited
 }
 
 export function Overview({ current, host, off, notices, quick }: { current: string | null; host: string; off: boolean; notices?: ReactNode; quick?: (s: Row) => ReactNode }) {
-  const t = useT(), list = useSessions(), live = useLive(), starred = stars(s => s.ids);
+  const t = useT(), list = useSessions(), live = useLive(), starred = stars(s => s.ids), marks = ignored(s => s.marks);
   const [q, setQ] = useState(''), [late, setLate] = useState(''), [f, setF] = useState(plain);
   const order = ORDER;
   const [shown, setShown] = useState(START), [more, setMore] = useState(false);
@@ -98,7 +100,7 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
       && (!f.starred || starred.has(s.id)) && (!s.sideChat || showSideChats)
       && (!text || s.title.toLowerCase().includes(text) || (s.cwd ?? '').toLowerCase().includes(text))
       && !have.has(s.id) && !!have.add(s.id));
-    const groups = groupSessions(rows, live.rows, starred);
+    const groups = groupSessions(rows, live.rows, starred, marks);
     const ranked = [...groups.needs, ...groups.running, ...groups.idle];
     const lifted = !wide && order === 'project' ? [...groups.needs, ...groups.running]
       .sort((a, b) => Number(needsYou(b, b.live)) - Number(needsYou(a, a.live)) || byActivity(a, b)) : [];
@@ -114,7 +116,17 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
       });
     }
     return { groups, pins: pins.sort(byActivity), lifted, roots, byID: new Map(ranked.map(row => [row.id, row])) };
-  }, [complete.data, list.data, found.data, live.rows, starred, q, late, f, status, order, wide, showSideChats]);
+  }, [complete.data, list.data, found.data, live.rows, starred, marks, q, late, f, status, order, wide, showSideChats]);
+  // A session that did something new is back for good: its mark goes, so going quiet again does not hide it.
+  useEffect(() => {
+    const back = [...byID.values()].filter(row => row.id in marks && !row.ignored).map(row => row.id);
+    if (back.length) ignored.getState().drop(back);
+  }, [byID, marks]);
+  const ignoreRow = useCallback((id: string) => {
+    const row = byID.get(id); if (!row) return;
+    ignored.getState().ignore(row, row.live);
+    toast.show({ text: t('ignore.done'), action: { label: t('ignore.undo'), run: () => ignored.getState().restore(id) } });
+  }, [byID, t]);
   const rows = useMemo(() => [...groups.needs, ...groups.running, ...groups.idle], [groups]);
   const recent = useMemo(() => order === 'recent' ? [...rows].sort(byActivity) : null, [order, rows]);
   const scratch = t('group.scratch');
@@ -129,7 +141,7 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
   const box = useRef<HTMLDivElement>(null), at = useRef(0);
   useEffect(() => { if (box.current && at.current) box.current.scrollTop = at.current; }, [current]);
 
-  const [pulled, unpull] = useSwipe(box, !wide), [menu, setMenu] = useState<{ x: number; y: number; s: Row } | null>(null), top = useRef<HTMLElement>(null);
+  const [pulled, unpull] = useSwipe(box, !wide, ignoreRow), [menu, setMenu] = useState<{ x: number; y: number; s: Row } | null>(null), top = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   const onSessionPage = pathname === '/' || pathname.startsWith('/s/');
   const layout = split(s => wide && onSessionPage && isSplit(s.layout) ? s.layout : null);
@@ -148,6 +160,7 @@ export function Overview({ current, host, off, notices, quick }: { current: stri
   const renderRow = (s: Row, inProject: boolean, depth: number, fold?: ForkFold) => (
     <SessionRow key={s.id} s={s} current={s.id === current} openElsewhere={s.id !== current && openIds.has(s.id)}
       onSplit={canSplit ? openRow : undefined} pulled={s.id === pulled} onPulled={unpull} inProject={inProject}
+      canIgnore={!wide && !s.ignored && (s.running || needsYou(s, s.live))}
       depth={depth} fold={fold} parentTitle={s.parentTitle ?? (s.parent ? byID.get(s.parent.id)?.title : undefined)}>
       {quick?.(s)}
     </SessionRow>

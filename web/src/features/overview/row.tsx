@@ -43,12 +43,14 @@ function Actions({ s, onDone }: { s: Row; onDone: () => void }) {
   const t = useT(), ask = useAsk();
   return <div className="swa"><button type="button" onClick={() => { stars.getState().toggle(s.id); onDone(); }}><Icon name="star" />{s.starred ? t('star.remove') : t('star.add')}</button>{!s.archived && <button type="button" onClick={() => { onDone(); ask(s.id, 'archive'); }}><Icon name="box" />{t('archive.title')}</button>}</div>;
 }
-export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, onPulled, inProject, depth, parentTitle, fold, children }: { s: Row; current: boolean; openElsewhere?: boolean; onSplit?: (id: string) => void; pulled?: boolean; onPulled?: () => void; inProject?: boolean; depth: number; parentTitle?: string; fold?: ForkFold; children?: ReactNode }) => {
+export const SessionRow = memo(({ s, current, openElsewhere, onSplit, pulled, onPulled, canIgnore, inProject, depth, parentTitle, fold, children }: { s: Row; current: boolean; openElsewhere?: boolean; onSplit?: (id: string) => void; pulled?: boolean; onPulled?: () => void; canIgnore?: boolean; inProject?: boolean; depth: number; parentTitle?: string; fold?: ForkFold; children?: ReactNode }) => {
   const t = useT(), needs = needsYou(s, s.live), running = s.running && !needs;
   const parent = s.parent && !depth ? t('lineage.from', { title: parentTitle === '(untitled)' ? t('new.title') : parentTitle ?? t('lineage.unknownParent') }) : null;
   const active = running || needs || s.live?.onComputer;
   return (
-    <li className="ri" data-id={s.id} data-swipe={needs ? undefined : s.id} data-depth={depth || undefined} data-open={openElsewhere ? '' : undefined}>
+    <li className="ri" data-id={s.id} data-swipe={needs && !canIgnore ? undefined : s.id} data-noleft={needs ? '' : undefined} data-ignore={canIgnore ? '' : undefined}
+      data-depth={depth || undefined} data-open={openElsewhere ? '' : undefined}>
+      {canIgnore && <div className="swi" aria-hidden="true"><Icon name="mute" />{t('ignore.action')}</div>}
       {pulled && onPulled && <Actions s={s} onDone={onPulled} />}
       <div className={current ? 'rw cur' : 'rw'}>
         <Link className="go1" to={`/s/${encodeURIComponent(s.id)}`} viewTransition

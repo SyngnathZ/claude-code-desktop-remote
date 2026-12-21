@@ -1,17 +1,20 @@
 import type { LiveRow, SlimSession } from '../api/types';
+import { stillIgnored, type Ignored } from './ignore-rule';
 
-export type Row = SlimSession & { live: LiveRow | null; starred: boolean };
+/** `ignored`: swiped out of In progress on this device and nothing new since; it waits with the quiet sessions. */
+export type Row = SlimSession & { live: LiveRow | null; starred: boolean; ignored?: boolean };
 export type Groups = { needs: Row[]; running: Row[]; idle: Row[] };
 
 /** Claude waits for an answer. It still calls such a session running. */
 export const asking = (l: LiveRow | null | undefined): boolean => !!(l?.approval || l?.question || l?.offer || l?.dialog);
 export const needsYou = (s: SlimSession, l: LiveRow | null | undefined): boolean => asking(l) || (!s.running && s.awaiting);
 
-export function groupSessions(list: SlimSession[], live: Record<string, LiveRow>, stars: ReadonlySet<string>): Groups {
+export function groupSessions(list: SlimSession[], live: Record<string, LiveRow>, stars: ReadonlySet<string>, marks: Readonly<Record<string, Ignored>> = {}): Groups {
   const out: Groups = { needs: [], running: [], idle: [] };
   for (const s of list) {
-    const l = live[s.id] ?? null, row = { ...s, live: l, starred: stars.has(s.id) };
-    (needsYou(s, l) ? out.needs : s.running ? out.running : out.idle).push(row);
+    const l = live[s.id] ?? null, mark = marks[s.id], ignored = !!mark && stillIgnored(mark, s, l);
+    const row = { ...s, live: l, starred: stars.has(s.id), ignored };
+    (ignored ? out.idle : needsYou(s, l) ? out.needs : s.running ? out.running : out.idle).push(row);
   }
   for (const g of Object.values(out)) g.sort((a: Row, b: Row) => b.at - a.at);
   return out;
@@ -57,7 +60,7 @@ export function projectPreview(rows: Row[], collapsed: boolean, expanded: boolea
   return {
     visible,
     remaining: rows.length - visible.length,
-    hiddenAttention: rows.some(row => !shown.has(row) && (row.running || needsYou(row, row.live))),
+    hiddenAttention: rows.some(row => !shown.has(row) && !row.ignored && (row.running || needsYou(row, row.live))),
   };
 }
 
@@ -98,7 +101,7 @@ export function sessionBranches(rows: Row[]): Map<string, SessionBranch> {
     for (const child of node.children) {
       summarize(child);
       node.forks += 1 + child.forks;
-      node.forkAttention ||= child.forkAttention || child.row.running || needsYou(child.row, child.row.live);
+      node.forkAttention ||= child.forkAttention || (!child.row.ignored && (child.row.running || needsYou(child.row, child.row.live)));
     }
   };
   for (const root of roots.values()) summarize(root);

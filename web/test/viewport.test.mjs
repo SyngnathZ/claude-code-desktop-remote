@@ -25,9 +25,20 @@ test('Safari tab: the page slides under fixed boxes, and the app follows', () =>
   assert.deepEqual(box, { height: keyboardUp, top: 120, keys: true });
 });
 
-test('nothing focused: a keyboard-short report does not shrink an installed app', () => {
+test('nothing focused: a keyboard-short height is what the phone draws, so the app keeps the composer inside it', () => {
+  // From a phone: i590 v590 on opening, the composer placed at 752-912 and nothing drawn past 590.
   const box = viewportBox({ app: true, full, typing: false, height: 590, origin: 0 });
-  assert.deepEqual(box, { height: full, top: 0, keys: false });
+  assert.deepEqual(box, { height: 590, top: 0, keys: false });
+});
+
+test('home-screen app told a height without the status bar: it still fills the screen', () => {
+  assert.equal(viewportBox({ app: true, full, typing: false, height: 873, origin: 0 }).height, full);
+  assert.equal(viewportBox({ app: true, full, typing: true, height: 873, origin: 0 }).height, full);
+});
+
+test('a sliver of a height for a moment does not collapse an installed app', () => {
+  assert.equal(viewportBox({ app: true, full, typing: false, height: 69, origin: 0 }).height, full);
+  assert.equal(viewportBox({ app: true, full, typing: false, height: 0, origin: 0 }).height, full);
 });
 
 test('a fixed box below the top never pulls the app above the screen', () => {

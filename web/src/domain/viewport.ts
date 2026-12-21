@@ -2,9 +2,10 @@ const KEYBOARD = 120;   // a keyboard takes at least this much; toolbars and bar
 
 /**
  * The part of the screen the app should fill. On an iPhone the keyboard lies over the page instead of making it
- * shorter, so the app follows the visible part while something is typed. That is the only time a keyboard can be
- * up: an iPhone home-screen app is sometimes told a keyboard-short height with nothing focused (on opening or
- * coming back), and an offset from the keyboard can outlive it; neither may shrink the app.
+ * shorter, so the app follows the visible part while something is typed. An iPhone home-screen app is often told a
+ * height without the status bar, which it fills anyway. A keyboard-short height with nothing focused (on opening or
+ * coming back) is real: the phone draws nothing below it, so the app keeps the composer inside it (seen on a phone:
+ * i590 with the composer placed at 752-912 and nothing drawn past 590).
  *
  * Where it goes is measured, not worked out from the reported offset: `origin` is where a box fixed at the top
  * actually lands, from the top of what is seen. iOS scrolls the page under fixed boxes by the keyboard's height
@@ -13,7 +14,9 @@ const KEYBOARD = 120;   // a keyboard takes at least this much; toolbars and bar
  */
 export function viewportBox(v: { app: boolean; full: number; typing: boolean; height: number; origin: number }): { height: number; top: number; keys: boolean } {
   const keys = v.typing && v.full - v.height > KEYBOARD;
-  const height = Math.round(keys ? v.height : v.app ? Math.max(v.full, v.height) : v.height);
+  // A status-bar-short or sliver height (69, 0: a passing glitch) is filled; a keyboard-short one is kept.
+  const fill = v.app && !keys && (v.full - v.height <= KEYBOARD || v.height < v.full / 2);
+  const height = Math.round(fill ? Math.max(v.full, v.height) : v.height);
   return { height, top: Math.max(0, Math.round(-v.origin)), keys };
 }
 

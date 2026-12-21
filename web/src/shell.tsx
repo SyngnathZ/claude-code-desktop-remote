@@ -90,18 +90,19 @@ function useVisibleHeight() {
     let later: ReturnType<typeof setTimeout>[] = [];
     const again = () => { later.forEach(clearTimeout); later = [100, 250, 500, 900].map(ms => setTimeout(() => measure(`t${ms}`), ms)); };
     const on = (why: string) => () => { measure(why); again(); };
-    const vr = on('vr'), vs = on('vs'), wr = on('wr'), or = on('or'), ps = on('ps');
+    const vr = on('vr'), vs = on('vs'), ws = on('ws'), wr = on('wr'), or = on('or'), ps = on('ps');
     // Only focus that can bring up a keyboard, or take it down, matters.
     const typed = (ev: FocusEvent) => { if (typingIn(ev.target as Element | null)) { trail.mark(ev.type === 'focusin' ? 'fi' : 'fo'); again(); } };
     const shown = () => { if (document.visibilityState === 'visible') on('vis')(); else trail.mark('hid'); };
     on('go')();
-    v.addEventListener('resize', vr); v.addEventListener('scroll', vs);
+    // iOS can scroll the page under the fixed app without moving the visible part, and only the page says so.
+    v.addEventListener('resize', vr); v.addEventListener('scroll', vs); window.addEventListener('scroll', ws, { passive: true });
     window.addEventListener('resize', wr); window.addEventListener('orientationchange', or); window.addEventListener('pageshow', ps);
     document.addEventListener('focusin', typed); document.addEventListener('focusout', typed); document.addEventListener('visibilitychange', shown);
     if (app && !told) told = setTimeout(reportSizes, 2500);
     return () => {
       clearTimeout(told); later.forEach(clearTimeout); probe.remove();
-      v.removeEventListener('resize', vr); v.removeEventListener('scroll', vs);
+      v.removeEventListener('resize', vr); v.removeEventListener('scroll', vs); window.removeEventListener('scroll', ws);
       window.removeEventListener('resize', wr); window.removeEventListener('orientationchange', or); window.removeEventListener('pageshow', ps);
       document.removeEventListener('focusin', typed); document.removeEventListener('focusout', typed); document.removeEventListener('visibilitychange', shown);
     };

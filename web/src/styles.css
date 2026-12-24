@@ -244,15 +244,17 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 .m .ov:not(.full):not([data-tall]){left:calc(8px + var(--l));right:calc(8px + var(--r))}
 .m .toast{max-width:min(calc(100% - var(--l) - var(--r) - 24px),420px)}
 @media (orientation:landscape) and (display-mode:standalone),(orientation:landscape) and (display-mode:window-controls-overlay){
-  :root{--t:max(env(safe-area-inset-top,0px),24px)}
   .m.over #main{top:calc(var(--t) + 8px);height:calc(100% - var(--t) - 8px)}
   .m .ov{max-height:calc(100% - var(--t) - 16px)}
   .m .ov:is(.full,[data-tall]){height:calc(100% - var(--t) - 8px);max-height:calc(100% - var(--t) - 8px)}
-  .d .hd{top:calc(var(--t) + var(--desktop-header-top))}
 }
-/* On a phone's inner screen in landscape the status bar can float as a large pill in the top-right
-   corner without being reported through safe-area-inset-right. Keep the wide header buttons and
-   conversation text clear of that corner. */
+/* Phone layout in landscape: reserve a minimum top inset under the status bar. */
+@media (orientation:landscape) and (display-mode:standalone) and (max-width:899px),(orientation:landscape) and (display-mode:window-controls-overlay) and (max-width:899px){
+  :root{--t:max(env(safe-area-inset-top,0px),24px)}
+}
+/* Wide layout in landscape: the status bar can float as a large pill in the top-right corner without
+   being reported through safe-area-inset-right. Keep the header buttons and conversation text clear of
+   that corner; the header keeps its normal top position so it does not crowd the conversation. */
 @media (orientation:landscape) and (display-mode:standalone) and (min-width:900px),(orientation:landscape) and (display-mode:window-controls-overlay) and (min-width:900px){
   :root{--r:max(env(safe-area-inset-right,0px),84px)}
   .d .log{padding-right:calc(24px + var(--r))}

@@ -66,8 +66,17 @@ function useVisibleHeight() {
     const full = () => (app ? (innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : window.innerHeight);
     const trail = viewportTrail();
     // Duo inner screen in landscape: the on-screen keyboard sometimes appears without shrinking visualViewport.
-    // Remember the real keyboard height and, while a text field is focused there, fall back to it if iOS never reports the shrink.
-    let typingSince = 0, keyboardGuess = 0, baseH = Math.max(full(), window.innerHeight), sawShrink = false;
+    // Remember the tallest real keyboard ratio seen and, while a text field is focused there, always reserve at
+    // least 56% of the viewport for the keyboard whenever iOS does not report the shrink. Erring on the side of
+    // showing the composer above the keyboard matters more than leaving a few pixels of empty space.
+    let typingSince = 0, baseH = Math.max(full(), window.innerHeight), watch: ReturnType<typeof setTimeout> | undefined;
+    let kbdRatio = 0.56;
+    try { const saved = parseFloat(localStorage.getItem('ccdr.kbdRatio') || ''); if (Number.isFinite(saved)) kbdRatio = Math.max(0.56, Math.min(0.8, saved)); } catch { /* storage unavailable */ }
+    const rememberKeyboard = (kh: number) => {
+      if (kh <= 120 || kh >= baseH * 0.8) return;
+      const ratio = kh / baseH;
+      if (ratio > kbdRatio + 0.005) { kbdRatio = Math.min(0.8, ratio); try { localStorage.setItem('ccdr.kbdRatio', String(kbdRatio)); } catch { /* storage unavailable */ } }
+    };
     const duoKeyboardFallback = () => app && innerWidth >= 900 && innerWidth > innerHeight;
     // Where a box fixed at the top really lands, from the top of what is seen: iOS does not always say.
     const probe = document.createElement('div'); probe.setAttribute('aria-hidden', 'true');
@@ -77,18 +86,14 @@ function useVisibleHeight() {
       const typing = typingIn(document.activeElement), inner = window.innerHeight, origin = probe.getBoundingClientRect().top;
       if (typing && !typingSince) {
         // Focus can already be in a field before this listener exists (autofocus on opening a session).
-        typingSince = performance.now(); sawShrink = false;
+        typingSince = performance.now();
         setTimeout(() => measure('auto'), 400);
       }
       const measured = viewportBox({ app, full: full(), typing, height: v.height, origin });
       let box = measured, ghost = false;
-      if (!measured.keys) baseH = Math.max(full(), inner); else sawShrink = true;
-      if (measured.keys) {
-        const kh = baseH - Math.round(v.height);
-        if (kh > 120 && kh < baseH * 0.8) keyboardGuess = kh;
-      } else if (app && typing && !sawShrink && duoKeyboardFallback() && typingSince && performance.now() - typingSince >= 350) {
-        const keyH = Math.max(keyboardGuess, Math.round(baseH * 0.52));
-        box = { height: Math.max(120, baseH - keyH), top: 0, keys: true };
+      if (!measured.keys) baseH = Math.max(full(), inner); else rememberKeyboard(baseH - Math.round(v.height));
+      if (!measured.keys && app && typing && duoKeyboardFallback() && typingSince && performance.now() - typingSince >= 350) {
+        box = { height: Math.max(120, baseH - Math.round(baseH * kbdRatio)), top: 0, keys: true };
         ghost = true;
       }
       trail.note(why, { inner, height: v.height, offsetTop: v.offsetTop, scrollY: window.scrollY, origin, typing }, box);
@@ -103,6 +108,9 @@ function useVisibleHeight() {
       const at = document.getElementById('app')?.getBoundingClientRect();
       if (box.keys && !ghost && at && (Math.abs(at.top) > 2 || Math.abs(at.bottom - v.height) > 2)) trail.send('misplaced');
       else if (app && !typing && full() - inner > 120) trail.send('short');
+      // Keep watching while a field is focused: the keyboard can arrive late or iOS can fail to send any event.
+      clearTimeout(watch);
+      if (app && typing && duoKeyboardFallback()) watch = setTimeout(() => { if (document.visibilityState === 'visible') measure('watch'); }, 500);
     };
     // The keyboard moves for a while after the events that announce it, and the last of them is sometimes never sent:
     // look again a few times as it settles. Timers, not every frame: a frame loop would fight menus over layout.
@@ -114,16 +122,16 @@ function useVisibleHeight() {
     const typed = (ev: FocusEvent) => {
       const target = ev.target as Element | null, typingTarget = typingIn(target);
       if (ev.type === 'focusin') {
-        if (typingTarget) { trail.mark('fi'); typingSince = performance.now(); sawShrink = false; }
-        else if (typingSince) { typingSince = 0; sawShrink = false; }   // focus moved to a button or other control
+        if (typingTarget) { trail.mark('fi'); typingSince = performance.now(); }
+        else if (typingSince) { typingSince = 0; }   // focus moved to a button or other control
         else return;
         again();
       } else if (typingTarget) {
-        trail.mark('fo'); typingSince = 0; sawShrink = false; again();
+        trail.mark('fo'); typingSince = 0; again();
       }
     };
     const shown = () => {
-      if (document.visibilityState === 'visible') { if (typingIn(document.activeElement)) { typingSince = performance.now(); sawShrink = false; } on('vis')(); }
+      if (document.visibilityState === 'visible') { if (typingIn(document.activeElement)) typingSince = performance.now(); on('vis')(); }
       else trail.mark('hid');
     };
     on('go')();
@@ -133,7 +141,7 @@ function useVisibleHeight() {
     document.addEventListener('focusin', typed); document.addEventListener('focusout', typed); document.addEventListener('visibilitychange', shown);
     if (app && !told) told = setTimeout(reportSizes, 2500);
     return () => {
-      clearTimeout(told); later.forEach(clearTimeout); probe.remove();
+      clearTimeout(told); clearTimeout(watch); later.forEach(clearTimeout); probe.remove();
       v.removeEventListener('resize', vr); v.removeEventListener('scroll', vs); window.removeEventListener('scroll', ws);
       window.removeEventListener('resize', wr); window.removeEventListener('orientationchange', or); window.removeEventListener('pageshow', ps);
       document.removeEventListener('focusin', typed); document.removeEventListener('focusout', typed); document.removeEventListener('visibilitychange', shown);

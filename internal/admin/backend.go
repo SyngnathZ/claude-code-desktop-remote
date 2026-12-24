@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"ccdr/internal/config"
+	"ccdr/internal/platform"
 )
 
 type BackendControl struct {
@@ -48,7 +48,7 @@ func (c *BackendControl) cliStatus(ctx context.Context) cliStatus {
 	version, err := checkCLIVersion(ctx, c.ProbeCLI, command)
 	version = strings.TrimSuffix(strings.TrimSpace(version), " (Claude Code)")
 	status := cliStatus{Command: command, Connected: err == nil, Version: version}
-	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || platform.IsNotDir(err) {
 		status.Missing = "path"
 		if !strings.ContainsRune(command, filepath.Separator) {
 			status.Missing = "path-search"

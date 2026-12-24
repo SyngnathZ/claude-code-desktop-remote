@@ -60,21 +60,7 @@ func (windowsPlatform) DataDir() string {
 // with --user-data-dir=%LOCALAPPDATA%\Claude-3p. When both exist, the one
 // written to most recently wins.
 func (windowsPlatform) ClaudeAppDir() string {
-	candidates := []string{roamingPath("Claude"), localPath("Claude-3p")}
-	best, newest := "", time.Time{}
-	for _, candidate := range candidates {
-		if candidate == "" {
-			continue
-		}
-		when := newestModTime(filepath.Join(candidate, "claude-code"), 2)
-		if when.After(newest) {
-			best, newest = candidate, when
-		}
-	}
-	if best != "" {
-		return best
-	}
-	return candidates[0]
+	return activeClaudeAppDir([]string{roamingPath("Claude"), localPath("Claude-3p")})
 }
 
 func (windowsPlatform) ClaudeConfigDir() string {
@@ -101,35 +87,6 @@ func roamingPath(parts ...string) string {
 		return ""
 	}
 	return filepath.Join(append([]string{base}, parts...)...)
-}
-
-// newestModTime returns the latest modification time of dir or its children
-// down to depth levels.
-func newestModTime(dir string, depth int) time.Time {
-	info, err := os.Stat(dir)
-	if err != nil {
-		return time.Time{}
-	}
-	newest := info.ModTime()
-	if depth <= 0 || !info.IsDir() {
-		return newest
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return newest
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			if when := newestModTime(filepath.Join(dir, entry.Name()), depth-1); when.After(newest) {
-				newest = when
-			}
-			continue
-		}
-		if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
-			newest = info.ModTime()
-		}
-	}
-	return newest
 }
 
 func homePath(parts ...string) string {

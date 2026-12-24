@@ -16,8 +16,14 @@ import (
 	"unsafe"
 )
 
+// ClaudeAppDir returns the Claude Desktop user-data directory: official
+// accounts use "Claude", third-party inference mode (CC Switch) uses
+// "Claude-3p"; the most recently written profile wins.
 func (unixPlatform) ClaudeAppDir() string {
-	return homePath("Library", "Application Support", "Claude")
+	return activeClaudeAppDir([]string{
+		homePath("Library", "Application Support", "Claude"),
+		homePath("Library", "Application Support", "Claude-3p"),
+	})
 }
 
 func (p unixPlatform) IdleFor() (time.Duration, error) {

@@ -1,7 +1,7 @@
 /* Content is solid; floating buttons, docks, menus and sheets are glass. .m = one page at a time, .d = side by side. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--sp:cubic-bezier(.32,.72,0,1);--spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.159,1.163,1.161,1.154 29.9%,1.129 32.8%,1.051 39.6%,1.017 43.1%,.991,.977 51%,.974 53.8%,.975 57.1%,.997 69.8%,1.003 76.9%,1.004 83.8%,1);
---mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"PingFang SC",monospace;--t:env(safe-area-inset-top,0px);--b:max(calc(env(safe-area-inset-bottom,0px) - 14px),10px);--fs:17px;--lh:25px;
+--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"PingFang SC",monospace;--t:env(safe-area-inset-top,0px);--b:max(calc(env(safe-area-inset-bottom,0px) - 14px),10px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px);--fs:17px;--lh:25px;
 --bg:#fff;--group:#f2f2f7;--cell:#fff;--card:#f2f2f7;--code:#f6f6f8;--fill:rgba(120,120,128,.12);--fill2:rgba(120,120,128,.22);--hair:rgba(60,60,67,.17);--ink:#000;--dim:#5e5e66;--faint:#85858c;
 --run:#b0431a;--tf:#c8511f;--onp:#fff;--wait:#8a5200;--waitdot:#ff9500;--waitbg:#fff3df;--waitln:#f3d7a4;--stop:#c9281f;--stopf:#d6322a;--ok:#1e7d3c;--okdot:#34c759;--add:rgba(52,199,89,.17);--del:rgba(255,59,48,.13);
 --g:255,255,255;--ga:.64;--gt:.84;--hi:rgba(255,255,255,.95);--lo:rgba(255,255,255,.35);--rim:rgba(0,0,0,.08);--gsh:0 1px 2px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.13);--scrim:rgba(0,0,0,.22);--knob:#fff;--segon:#fff}
@@ -233,3 +233,21 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
 /* leaving */
 .toast.bye{animation:tu .2s var(--sp) forwards}@keyframes tu{to{opacity:0;transform:translate(-50%,-16px) scale(.96)}}
 .jump.bye,.sug1.bye{animation:fo .16s forwards}
+
+/* Landscape safe areas: keep header buttons and text clear of the status bar and cutout ears. */
+.m .hd{left:calc(16px + var(--l));right:calc(16px + var(--r))}
+.d .hd{left:calc(20px + var(--l));right:calc(16px + var(--r))}
+.m .list{padding-left:var(--l);padding-right:var(--r);scroll-padding-left:var(--l);scroll-padding-right:var(--r)}
+.m .log{padding-left:calc(20px + var(--l));padding-right:calc(20px + var(--r))}
+.m .dk{left:calc(10px + var(--l));right:calc(10px + var(--r))}
+.m .nw{left:calc(16px + var(--l));right:calc(16px + var(--r))}
+.m .ov:not(.full):not([data-tall]){left:calc(8px + var(--l));right:calc(8px + var(--r))}
+.m .toast{max-width:min(calc(100% - var(--l) - var(--r) - 24px),420px)}
+@media (orientation:landscape) and (display-mode:standalone),(orientation:landscape) and (display-mode:window-controls-overlay){
+  :root{--t:max(env(safe-area-inset-top,0px),24px)}
+  .m.over #main{top:calc(var(--t) + 8px);height:calc(100% - var(--t) - 8px)}
+  .m .ov{max-height:calc(100% - var(--t) - 16px)}
+  .m .ov:is(.full,[data-tall]){height:calc(100% - var(--t) - 8px);max-height:calc(100% - var(--t) - 8px)}
+  .d .hd{top:calc(var(--t) + var(--desktop-header-top))}
+  .d #side{padding-top:var(--t)}
+}

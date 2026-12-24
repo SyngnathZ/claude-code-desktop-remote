@@ -150,3 +150,8 @@ func KillProcessGroup(cmd *exec.Cmd) error {
 func IsNotDir(err error) bool {
 	return errors.Is(err, syscall.ENOTDIR)
 }
+
+// SyncDir flushes a directory entry update to disk.
+func SyncDir(dir *os.File) error {
+	return dir.Sync()
+}

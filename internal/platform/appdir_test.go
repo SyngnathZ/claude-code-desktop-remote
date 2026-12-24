@@ -64,3 +64,34 @@ func TestActiveClaudeAppDirPrefersNewestProfile(t *testing.T) {
 		t.Fatalf("official missing: got %q, want %q", got, thirdParty)
 	}
 }
+
+func TestFileIdentityStableAcrossAppends(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.jsonl")
+	if err := os.WriteFile(path, []byte("first\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info1, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id1 := FileIdentity(info1)
+	if id1 == "" {
+		t.Fatal("FileIdentity returned empty")
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("second line\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	info2, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id2 := FileIdentity(info2); id2 != id1 {
+		t.Fatalf("identity changed after append: %q -> %q", id1, id2)
+	}
+}

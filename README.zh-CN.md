@@ -237,6 +237,8 @@ ssh -L 8791:127.0.0.1:8791 user@server
 
 环境变量会覆盖配置文件：`CCDR_HOME`（数据目录，默认 `~/.ccdr`）、`CCDR_APP_ADDR`、`CCDR_ADMIN_ADDR`、`CCDR_BACKEND`、`CCDR_CLAUDE_COMMAND`、`CCDR_WEB_DIST`、`CLAUDE_CONFIG_DIR`，以及 Desktop 模式用的 `CCDR_CLAUDE_APP_DIR`。
 
+Desktop 模式会自动在官方账号数据目录（macOS `~/Library/Application Support/Claude`、Windows `%APPDATA%\Claude`、Linux `~/.config/Claude`）和第三方推理模式数据目录（同级的 `Claude-3p`，如 CC Switch 在 macOS 使用的 `~/Library/Application Support/Claude-3p`、Windows 使用的 `%LOCALAPPDATA%\Claude-3p`）之间选择最近写入的一个；也可以用 `claudeAppDir` 配置项或 `CCDR_CLAUDE_APP_DIR` 环境变量手动指定。
+
 ## 命令行
 
 | 参数 | 作用 |

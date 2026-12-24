@@ -11,8 +11,13 @@ import (
 	"time"
 )
 
+// ClaudeAppDir mirrors the macOS profile layout with XDG-style directories:
+// "Claude" for official accounts, "Claude-3p" for third-party inference mode.
 func (unixPlatform) ClaudeAppDir() string {
-	return homePath(".config", "Claude")
+	return activeClaudeAppDir([]string{
+		homePath(".config", "Claude"),
+		homePath(".config", "Claude-3p"),
+	})
 }
 
 func (unixPlatform) IdleFor() (time.Duration, error) {

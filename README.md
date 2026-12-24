@@ -272,6 +272,11 @@ Environment variables override the file: `CCDR_HOME` (data directory, default `~
 `CCDR_APP_ADDR`, `CCDR_ADMIN_ADDR`, `CCDR_BACKEND`, `CCDR_CLAUDE_COMMAND`, `CCDR_WEB_DIST`, `CLAUDE_CONFIG_DIR`, and
 for Desktop mode `CCDR_CLAUDE_APP_DIR`.
 
+Desktop mode automatically picks the most recently written Claude Desktop profile between the official account directory
+(macOS `~/Library/Application Support/Claude`, Windows `%APPDATA%\Claude`, Linux `~/.config/Claude`) and the third-party
+inference profile next to it (`Claude-3p`, e.g. CC Switch uses `~/Library/Application Support/Claude-3p` on macOS and
+`%LOCALAPPDATA%\Claude-3p` on Windows). Set `claudeAppDir` or `CCDR_CLAUDE_APP_DIR` to choose manually.
+
 ## Command line
 
 | Flag | What it does |

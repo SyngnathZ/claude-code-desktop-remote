@@ -65,13 +65,32 @@ function useVisibleHeight() {
     // An app on an iPhone's home screen fills the screen, but is often told a height without the status bar.
     const full = () => (app ? (innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : window.innerHeight);
     const trail = viewportTrail();
+    // Duo inner screen in landscape: the on-screen keyboard sometimes appears without shrinking visualViewport.
+    // Remember the real keyboard height and, while a text field is focused there, fall back to it if iOS never reports the shrink.
+    let typingSince = 0, keyboardGuess = 0, baseH = Math.max(full(), window.innerHeight), sawShrink = false;
+    const duoKeyboardFallback = () => app && innerWidth >= 900 && innerWidth > innerHeight;
     // Where a box fixed at the top really lands, from the top of what is seen: iOS does not always say.
     const probe = document.createElement('div'); probe.setAttribute('aria-hidden', 'true');
     probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none'; document.body.append(probe);
     const measure = (why: string) => {
       if (v.scale > 1.01) return;   // zoomed in by hand
       const typing = typingIn(document.activeElement), inner = window.innerHeight, origin = probe.getBoundingClientRect().top;
-      const box = viewportBox({ app, full: full(), typing, height: v.height, origin });
+      if (typing && !typingSince) {
+        // Focus can already be in a field before this listener exists (autofocus on opening a session).
+        typingSince = performance.now(); sawShrink = false;
+        setTimeout(() => measure('auto'), 400);
+      }
+      const measured = viewportBox({ app, full: full(), typing, height: v.height, origin });
+      let box = measured, ghost = false;
+      if (!measured.keys) baseH = Math.max(full(), inner); else sawShrink = true;
+      if (measured.keys) {
+        const kh = baseH - Math.round(v.height);
+        if (kh > 120 && kh < baseH * 0.8) keyboardGuess = kh;
+      } else if (app && typing && !sawShrink && duoKeyboardFallback() && typingSince && performance.now() - typingSince >= 350) {
+        const keyH = Math.max(keyboardGuess, Math.round(baseH * 0.52));
+        box = { height: Math.max(120, baseH - keyH), top: 0, keys: true };
+        ghost = true;
+      }
       trail.note(why, { inner, height: v.height, offsetTop: v.offsetTop, scrollY: window.scrollY, origin, typing }, box);
       if (box.top !== top) { top = box.top; e.style.setProperty('--vt', `${box.top}px`); }
       const changed = box.keys !== keyed || box.height !== h;
@@ -82,7 +101,7 @@ function useVisibleHeight() {
       if (app && !box.keys && full() - v.height > 120 && !told) told = setTimeout(reportSizes, 0);   // what the phone said, for the log
       // The odd cases, with how the phone got there, for the log: the app not covering what is seen while typing, or a short page with no keyboard.
       const at = document.getElementById('app')?.getBoundingClientRect();
-      if (box.keys && at && (Math.abs(at.top) > 2 || Math.abs(at.bottom - v.height) > 2)) trail.send('misplaced');
+      if (box.keys && !ghost && at && (Math.abs(at.top) > 2 || Math.abs(at.bottom - v.height) > 2)) trail.send('misplaced');
       else if (app && !typing && full() - inner > 120) trail.send('short');
     };
     // The keyboard moves for a while after the events that announce it, and the last of them is sometimes never sent:
@@ -92,8 +111,21 @@ function useVisibleHeight() {
     const on = (why: string) => () => { measure(why); again(); };
     const vr = on('vr'), vs = on('vs'), ws = on('ws'), wr = on('wr'), or = on('or'), ps = on('ps');
     // Only focus that can bring up a keyboard, or take it down, matters.
-    const typed = (ev: FocusEvent) => { if (typingIn(ev.target as Element | null)) { trail.mark(ev.type === 'focusin' ? 'fi' : 'fo'); again(); } };
-    const shown = () => { if (document.visibilityState === 'visible') on('vis')(); else trail.mark('hid'); };
+    const typed = (ev: FocusEvent) => {
+      const target = ev.target as Element | null, typingTarget = typingIn(target);
+      if (ev.type === 'focusin') {
+        if (typingTarget) { trail.mark('fi'); typingSince = performance.now(); sawShrink = false; }
+        else if (typingSince) { typingSince = 0; sawShrink = false; }   // focus moved to a button or other control
+        else return;
+        again();
+      } else if (typingTarget) {
+        trail.mark('fo'); typingSince = 0; sawShrink = false; again();
+      }
+    };
+    const shown = () => {
+      if (document.visibilityState === 'visible') { if (typingIn(document.activeElement)) { typingSince = performance.now(); sawShrink = false; } on('vis')(); }
+      else trail.mark('hid');
+    };
     on('go')();
     // iOS can scroll the page under the fixed app without moving the visible part, and only the page says so.
     v.addEventListener('resize', vr); v.addEventListener('scroll', vs); window.addEventListener('scroll', ws, { passive: true });

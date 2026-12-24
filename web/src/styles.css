@@ -248,6 +248,14 @@ input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px
   .m .ov{max-height:calc(100% - var(--t) - 16px)}
   .m .ov:is(.full,[data-tall]){height:calc(100% - var(--t) - 8px);max-height:calc(100% - var(--t) - 8px)}
 }
+/* A 14px desktop composer triggers a 16/14 focus zoom on Duo, cropping the sidebar and the dock.
+   Set the size before focus, including the hidden textarea used to measure a draft. */
+:root.duo :is(textarea,input,select,[contenteditable=true]){font-size:max(16px,1em)}
+/* Size these against the space above the keyboard. 100dvh can still describe the entire screen. */
+:root.duo.keys .dk .command-picker ul{max-height:clamp(40px,calc(var(--vh) / 4),80px);overflow-y:auto;overscroll-behavior:contain}
+:root.duo.keys .start-page:not([data-compact]){grid-template-rows:auto max-content auto;padding-block-end:var(--b)}
+:root.duo.keys .start-page:focus-within .start-intro h2{display:none}
+:root.duo.keys .cell form.in textarea:not(.ms){max-height:100px}
 /* Phone layout in landscape: reserve a minimum top inset under the status bar. */
 @media (orientation:landscape) and (display-mode:standalone) and (max-width:899px),(orientation:landscape) and (display-mode:window-controls-overlay) and (max-width:899px){
   :root{--t:max(env(safe-area-inset-top,0px),24px)}

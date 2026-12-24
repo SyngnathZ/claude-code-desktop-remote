@@ -209,16 +209,16 @@ func cleanFinalPath(path string) string {
 }
 
 // FileIdentity identifies a file across CCDR restarts and atomic replacement
-// by its creation time, last write time and size.
+// by its creation time. The value must stay stable while the file is appended
+// to (transcript confirmation compares identities across writes), while a
+// replacement copied or renamed into place gets a new creation time.
 func FileIdentity(info os.FileInfo) string {
 	stat, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	if !ok {
 		return ""
 	}
 	created := uint64(stat.CreationTime.HighDateTime)<<32 | uint64(stat.CreationTime.LowDateTime)
-	written := uint64(stat.LastWriteTime.HighDateTime)<<32 | uint64(stat.LastWriteTime.LowDateTime)
-	size := uint64(stat.FileSizeHigh)<<32 | uint64(stat.FileSizeLow)
-	return fmt.Sprintf("%x:%x:%x", created, written, size)
+	return fmt.Sprintf("%x", created)
 }
 
 func sentFilePath(path string) string { return path }
@@ -327,3 +327,7 @@ func KillProcessGroup(cmd *exec.Cmd) error {
 }
 
 func IsNotDir(err error) bool { return false }
+
+// SyncDir is a no-op on Windows: directory handles cannot be flushed with
+// FlushFileBuffers (it fails with access denied), and NTFS journals metadata.
+func SyncDir(dir *os.File) error { return nil }

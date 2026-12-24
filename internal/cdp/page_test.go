@@ -9,7 +9,7 @@ func TestIsChatWindowURL(t *testing.T) {
 	}{
 		{"https://claude.ai/code/123", true},
 		{"https://claude.ai/new", true},
-		{"app://localhost/epitaxy/local_69894355-7772-4177-ba01-28b6ce0c089a", true},
+		{"app://localhost/epitaxy/local_aaaaaaaa-0000-0000-0000-000000000000", true},
 		{"claude-ui://bundle/main_window/index.html", false},
 		{"about:blank", false},
 		{"", false},

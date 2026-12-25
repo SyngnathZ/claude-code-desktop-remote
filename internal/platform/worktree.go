@@ -117,11 +117,15 @@ func (r *Repository) excludeWorktreeDirectory(ctx context.Context) error {
 		return err
 	}
 	defer file.Close()
+	actual, err := FilePath(file)
+	if err != nil || !samePath(actual, filepath.Join(r.common, "info", "exclude")) {
+		return ErrOutsideRoot
+	}
 	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || !SingleLink(info) {
+	if !info.Mode().IsRegular() || !SingleLink(file, info) {
 		return ErrOutsideRoot
 	}
 	rule := claudeWorktreeExclude + "\n"

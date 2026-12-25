@@ -337,18 +337,41 @@ func (r *Repository) SameWorktree(other *Repository) bool {
 		os.SameFile(r.gitInfo, other.gitInfo) && os.SameFile(r.commonInfo, other.commonInfo)
 }
 
+// ValidWorktreePath accepts Git's slash-separated names and the host's native
+// separators, but rejects traversal and metadata before running any Git command.
+func ValidWorktreePath(name string) bool {
+	if !validRootName(name) || name == "." || filepath.ToSlash(filepath.Clean(name)) != filepath.ToSlash(name) {
+		return false
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(name), "/") {
+		if samePath(part, ".git") || !Current().ValidName(part) {
+			return false
+		}
+	}
+	return true
+}
+
 // ReadWorktreeFile reads a bounded, regular path from the checked worktree.
 func (r *Repository) ReadWorktreeFile(name string, max int64) ([]byte, error) {
-	if !filepath.IsLocal(name) || filepath.Clean(name) != name || slices.Contains(strings.Split(name, "/"), ".git") {
+	if !ValidWorktreePath(name) {
 		return nil, ErrOutsideRoot
 	}
-	file, _, actual, err := OpenWithinPaths(r.root, name)
+	root, err := os.OpenRoot(r.root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.OpenFile(name, os.O_RDONLY|OpenNoFollowFlags, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	actual, err := FilePath(file)
+	if err != nil || !samePath(actual, filepath.Join(r.root, name)) {
+		return nil, ErrOutsideRoot
+	}
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || actual != filepath.Join(r.root, name) || !SingleLink(info) {
+	if err != nil || !info.Mode().IsRegular() || !SingleLink(file, info) {
 		return nil, ErrOutsideRoot
 	}
 	if info.Size() > max {

@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -57,8 +56,8 @@ func (windowsPlatform) DataDir() string {
 // ClaudeAppDir returns the Electron user-data directory of the installed
 // Claude Desktop. Official accounts use %APPDATA%\Claude; third-party
 // inference mode (CC Switch and Configure Third-Party Inference) runs the app
-// with --user-data-dir=%LOCALAPPDATA%\Claude-3p. When both exist, the one
-// written to most recently wins.
+// with --user-data-dir=%LOCALAPPDATA%\Claude-3p. When both exist, the profile
+// with the latest session record wins.
 func (windowsPlatform) ClaudeAppDir() string {
 	return activeClaudeAppDir([]string{roamingPath("Claude"), localPath("Claude-3p")})
 }
@@ -156,13 +155,11 @@ func (windowsPlatform) OpenWithin(root, name string) (*os.File, error) {
 }
 
 var (
-	kernel32                          = syscall.NewLazyDLL("kernel32.dll")
-	user32                            = syscall.NewLazyDLL("user32.dll")
-	procGetFinalPathNameByHandle     = kernel32.NewProc("GetFinalPathNameByHandleW")
-	procGetTickCount                 = kernel32.NewProc("GetTickCount")
-	procGetTickCount64               = kernel32.NewProc("GetTickCount64")
-	procGetLastInputInfo             = user32.NewProc("GetLastInputInfo")
-	procTerminateProcess             = kernel32.NewProc("TerminateProcess")
+	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
+	user32                       = syscall.NewLazyDLL("user32.dll")
+	procGetFinalPathNameByHandle = kernel32.NewProc("GetFinalPathNameByHandleW")
+	procGetTickCount             = kernel32.NewProc("GetTickCount")
+	procGetLastInputInfo         = user32.NewProc("GetLastInputInfo")
 )
 
 // FilePath returns the final path of an already opened file.
@@ -208,17 +205,30 @@ func cleanFinalPath(path string) string {
 	return strings.TrimPrefix(path, `\\?\`)
 }
 
-// FileIdentity identifies a file across CCDR restarts and atomic replacement
-// by its creation time. The value must stay stable while the file is appended
-// to (transcript confirmation compares identities across writes), while a
-// replacement copied or renamed into place gets a new creation time.
-func FileIdentity(info os.FileInfo) string {
-	stat, ok := info.Sys().(*syscall.Win32FileAttributeData)
+// Inspect the same handle used for I/O, even if the path is concurrently replaced.
+func handleInfo(file *os.File) (syscall.ByHandleFileInformation, bool) {
+	var info syscall.ByHandleFileInformation
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return info, false
+	}
+	var queryErr error
+	err = conn.Control(func(fd uintptr) {
+		queryErr = syscall.GetFileInformationByHandle(syscall.Handle(fd), &info)
+	})
+	return info, err == nil && queryErr == nil
+}
+
+// FileIdentity stays stable across appends. NTFS can preserve creation time
+// across replacement, so include the volume and file index as well.
+func FileIdentity(file *os.File, _ os.FileInfo) string {
+	stat, ok := handleInfo(file)
 	if !ok {
 		return ""
 	}
 	created := uint64(stat.CreationTime.HighDateTime)<<32 | uint64(stat.CreationTime.LowDateTime)
-	return fmt.Sprintf("%x", created)
+	index := uint64(stat.FileIndexHigh)<<32 | uint64(stat.FileIndexLow)
+	return fmt.Sprintf("%x:%x:%x", stat.VolumeSerialNumber, index, created)
 }
 
 func sentFilePath(path string) string { return path }
@@ -247,9 +257,9 @@ func OpenSentFile(path string) (*os.File, error) {
 
 const (
 	openRootFlags     = os.O_RDONLY
-	OpenNoFollowFlags = 0
+	OpenNoFollowFlags = syscall.FILE_FLAG_OPEN_REPARSE_POINT
 	nullDevice        = "NUL"
-	falseCommand      = "cmd.exe /d /c exit 1"
+	falseCommand      = "ccdr-disabled-command.exe"
 )
 
 type lastInputInfo struct {
@@ -264,21 +274,19 @@ func (windowsPlatform) IdleFor() (time.Duration, error) {
 	if r, _, err := procGetLastInputInfo.Call(uintptr(unsafe.Pointer(&info))); r == 0 {
 		return 0, fmt.Errorf("GetLastInputInfo: %w", err)
 	}
-	now, _, _ := procGetTickCount64.Call()
-	if now == 0 {
-		now, _, _ = procGetTickCount.Call()
-	}
-	idleMillis := uint64(now) - uint64(info.dwTime)
-	if now < 1<<32 && uint32(now) < info.dwTime {
-		// 32-bit tick counter wrapped between the two calls.
-		idleMillis = uint64(uint32(now) - info.dwTime)
-	}
-	return time.Duration(idleMillis) * time.Millisecond, nil
+	now, _, _ := procGetTickCount.Call()
+	return idleDuration(uint32(now), info.dwTime), nil
 }
 
-// SingleLink reports whether the file has a single hard link. Windows file
-// attributes do not expose the link count, so the check is skipped there.
-func SingleLink(info os.FileInfo) bool { return true }
+// Both values are DWORDs. Unsigned subtraction handles the tick counter wrapping.
+func idleDuration(now, last uint32) time.Duration {
+	return time.Duration(now-last) * time.Millisecond
+}
+
+func SingleLink(file *os.File, _ os.FileInfo) bool {
+	info, ok := handleInfo(file)
+	return ok && info.NumberOfLinks == 1 && info.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0
+}
 
 const (
 	processQueryLimitedInformation = 0x1000
@@ -289,7 +297,6 @@ func ProcessExists(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	const processQueryLimitedInformation = 0x1000
 	handle, err := syscall.OpenProcess(processQueryLimitedInformation, false, uint32(pid))
 	if err != nil {
 		// Access denied means the process exists but belongs to someone else.
@@ -312,18 +319,12 @@ func SetupProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr.CreationFlags |= syscall.CREATE_NEW_PROCESS_GROUP
 }
 
-// KillProcessGroup ends the process and its descendants with taskkill.
+// Use the same identity checks for timed-out repository commands.
 func KillProcessGroup(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return os.ErrProcessDone
 	}
-	kill := exec.Command("taskkill", "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F")
-	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = kill.Run()
-	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return err
-	}
-	return nil
+	return NewProcessTree(cmd.Process).Stop(nil)
 }
 
 func IsNotDir(err error) bool { return false }

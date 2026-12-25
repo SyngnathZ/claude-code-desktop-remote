@@ -5,8 +5,6 @@ package platform
 import (
 	"errors"
 	"os"
-	"os/exec"
-	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -46,10 +44,7 @@ func (s ProcessSnapshot) Running(pid int) bool {
 }
 
 func readProcesses() (map[int]processInfo, error) {
-	const (
-		th32csSnapProcess  = 0x00000002
-		processQueryLimited = 0x1000
-	)
+	const th32csSnapProcess = 0x00000002
 	handle, err := syscall.CreateToolhelp32Snapshot(th32csSnapProcess, 0)
 	if err != nil {
 		return nil, err
@@ -64,8 +59,8 @@ func readProcesses() (map[int]processInfo, error) {
 	for {
 		if entry.ProcessID != 0 {
 			processes[int(entry.ProcessID)] = processInfo{
-				parent: int(entry.ParentProcessID),
-				started: processStartTime(entry.ProcessID, processQueryLimited),
+				parent:  int(entry.ParentProcessID),
+				started: processStartTime(entry.ProcessID),
 			}
 		}
 		if err := syscall.Process32Next(handle, &entry); err != nil {
@@ -75,12 +70,16 @@ func readProcesses() (map[int]processInfo, error) {
 	return processes, nil
 }
 
-func processStartTime(pid uint32, access uint32) uint64 {
-	handle, err := syscall.OpenProcess(access, false, pid)
+func processStartTime(pid uint32) uint64 {
+	handle, err := syscall.OpenProcess(processQueryLimitedInformation, false, pid)
 	if err != nil {
 		return 0
 	}
 	defer syscall.CloseHandle(handle)
+	return handleStartTime(handle)
+}
+
+func handleStartTime(handle syscall.Handle) uint64 {
 	var creation, exit, kernel, user syscall.Filetime
 	if err := syscall.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
 		return 0
@@ -92,12 +91,19 @@ func processStartTime(pid uint32, access uint32) uint64 {
 type ProcessTree struct {
 	mu       sync.Mutex
 	root     *os.Process
+	started  uint64
 	lastScan time.Time
 	known    map[int]processInfo
 }
 
 func NewProcessTree(root *os.Process) *ProcessTree {
-	return &ProcessTree{root: root}
+	t := &ProcessTree{root: root}
+	// Pin the identity from the original process handle, even if its PID has
+	// already disappeared from the process table by the first snapshot.
+	if root != nil {
+		_ = root.WithHandle(func(h uintptr) { t.started = handleStartTime(syscall.Handle(h)) })
+	}
+	return t
 }
 
 func (t *ProcessTree) Observe(snapshot ProcessSnapshot) {
@@ -118,12 +124,12 @@ func (t *ProcessTree) observe(snapshot ProcessSnapshot) {
 		todo = append(todo, pid)
 	}
 	for pid, old := range t.known {
-		if info, ok := snapshot.processes[pid]; ok && (old.started == 0 || info.started == old.started) {
+		if info, ok := snapshot.processes[pid]; ok && old.started != 0 && info.started == old.started {
 			add(pid, info)
 		}
 	}
-	if t.root != nil {
-		if root, ok := snapshot.processes[t.root.Pid]; ok {
+	if t.root != nil && t.started != 0 {
+		if root, ok := snapshot.processes[t.root.Pid]; ok && root.started == t.started {
 			if _, seen := known[t.root.Pid]; !seen {
 				add(t.root.Pid, root)
 			}
@@ -133,36 +139,53 @@ func (t *ProcessTree) observe(snapshot ProcessSnapshot) {
 		pid := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
 		for _, child := range snapshot.children[pid] {
-			if _, seen := known[child]; !seen {
-				add(child, snapshot.processes[child])
+			info := snapshot.processes[child]
+			if _, seen := known[child]; !seen && info.started >= known[pid].started {
+				add(child, info)
 			}
 		}
 	}
 	t.known = known
 }
 
-// Stop terminates the root process and any surviving descendants.
+// Never resolve a verified PID a second time to terminate it. The handle
+// remains bound to that process even if it exits during the check.
+func stopDescendant(pid int, started uint64) error {
+	if started == 0 {
+		return nil
+	}
+	h, err := syscall.OpenProcess(processQueryLimitedInformation|syscall.PROCESS_TERMINATE, false, uint32(pid))
+	const invalidParameter = syscall.Errno(87) // The process no longer exists.
+	if errors.Is(err, invalidParameter) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer syscall.CloseHandle(h)
+	if handleStartTime(h) != started {
+		return nil
+	}
+	return syscall.TerminateProcess(h, 1)
+}
+
+// Stop terminates the original child and surviving, verified descendants.
 func (t *ProcessTree) Stop(exited <-chan struct{}) error {
 	snapshot, err := SnapshotProcesses()
 	if err == nil {
 		t.Observe(snapshot)
 	}
 	if t.root != nil {
-		kill := exec.Command("taskkill", "/PID", strconv.Itoa(t.root.Pid), "/T", "/F")
-		kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		_ = kill.Run()
 		if killErr := t.root.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
 			err = errors.Join(err, killErr)
 		}
 	}
 	t.mu.Lock()
-	for pid := range t.known {
+	for pid, info := range t.known {
 		if pid == 0 || (t.root != nil && pid == t.root.Pid) {
 			continue
 		}
-		kill := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
-		kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		_ = kill.Run()
+		err = errors.Join(err, stopDescendant(pid, info.started))
 	}
 	t.mu.Unlock()
 	if exited != nil {

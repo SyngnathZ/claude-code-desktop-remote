@@ -41,7 +41,7 @@ func FilePath(file *os.File) (string, error) {
 }
 
 // FileIdentity identifies a file across CCDR restarts and atomic replacement.
-func FileIdentity(info os.FileInfo) string {
+func FileIdentity(_ *os.File, info os.FileInfo) string {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return ""

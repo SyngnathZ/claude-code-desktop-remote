@@ -109,7 +109,7 @@ func (d Deps) saveBackend(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if input.Backend == config.BackendDesktop && !config.DesktopSupported(c.GOOS) {
-		adminError(w, http.StatusBadRequest, "BACKEND_REQUIRES_MACOS")
+		adminError(w, http.StatusBadRequest, "DESKTOP_BACKEND_UNSUPPORTED")
 		return false
 	}
 	if input.Backend == d.Backend {

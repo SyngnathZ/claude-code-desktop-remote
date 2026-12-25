@@ -122,9 +122,9 @@ const (
 	falseCommand       = "/usr/bin/false"
 )
 
-func SingleLink(info os.FileInfo) bool {
+func SingleLink(_ *os.File, info os.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	return !ok || stat.Nlink <= 1
+	return ok && stat.Nlink == 1
 }
 
 func ProcessExists(pid int) bool {

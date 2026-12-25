@@ -735,7 +735,7 @@ func (s *Store) ReadTranscriptWindow(row Session, window int64) (TranscriptWindo
 		}
 		skip = prev != "\n"
 	}
-	identity := platform.FileIdentity(info)
+	identity := platform.FileIdentity(file, info)
 	end := TranscriptBoundary{
 		File: identity, Read: identity != "", Offset: info.Size(),
 		Anchor: sha256.Sum256(data[max(0, len(data)-transcriptAnchorBytes):]),

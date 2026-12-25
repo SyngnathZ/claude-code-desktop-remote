@@ -3,6 +3,7 @@ package platform
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -35,48 +36,36 @@ func activeClaudeAppDir(candidates []string) string {
 	return fallback
 }
 
-// claudeAppDirTime reports the latest write time of a Claude profile that
-// contains any state, or false when the profile directory does not exist.
+// Compare session records, not directory timestamps or installed CLI binaries.
+// An existing empty profile is a fallback only when no candidate has sessions.
 func claudeAppDirTime(dir string) (time.Time, bool) {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return time.Time{}, false
 	}
-	newest := info.ModTime()
-	if when := newestModTime(filepath.Join(dir, "claude-code"), 2); when.After(newest) {
-		newest = when
-	}
-	if when := newestModTime(filepath.Join(dir, "claude-code-sessions"), 2); when.After(newest) {
-		newest = when
-	}
-	return newest, true
-}
-
-// newestModTime returns the latest modification time of dir or its children
-// down to depth levels.
-func newestModTime(dir string, depth int) time.Time {
-	info, err := os.Stat(dir)
-	if err != nil {
-		return time.Time{}
-	}
-	newest := info.ModTime()
-	if depth <= 0 || !info.IsDir() {
-		return newest
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return newest
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			if when := newestModTime(filepath.Join(dir, entry.Name()), depth-1); when.After(newest) {
-				newest = when
-			}
+	// The same account/org/local_*.json layout used by sessions.Store.
+	var newest time.Time
+	root := filepath.Join(dir, "claude-code-sessions")
+	accounts, _ := os.ReadDir(root)
+	for _, account := range accounts {
+		if !account.IsDir() {
 			continue
 		}
-		if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
-			newest = info.ModTime()
+		base := filepath.Join(root, account.Name())
+		orgs, _ := os.ReadDir(base)
+		for _, org := range orgs {
+			if !org.IsDir() {
+				continue
+			}
+			rows, _ := os.ReadDir(filepath.Join(base, org.Name()))
+			for _, row := range rows {
+				if !row.Type().IsRegular() || !strings.HasPrefix(row.Name(), "local_") || !strings.HasSuffix(row.Name(), ".json") {
+					continue
+				}
+				if info, err := row.Info(); err == nil && info.ModTime().After(newest) {
+					newest = info.ModTime()
+				}
+			}
 		}
 	}
-	return newest
+	return newest, true
 }

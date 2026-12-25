@@ -85,7 +85,7 @@ func validRootName(name string) bool {
 	if !filepath.IsLocal(name) || strings.ContainsRune(name, 0) {
 		return false
 	}
-	for part := range strings.SplitSeq(name, "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(name), "/") {
 		if part == ".." {
 			return false
 		}
